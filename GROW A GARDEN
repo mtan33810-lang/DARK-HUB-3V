@@ -929,7 +929,7 @@ end
 
 local HomeTab = window:CreateTab({ name = "Home", icon = 93364949241311 })
 
-HomeTab:CreateSection({ name = "Movement", icon = 93364949241311 })
+HomeTab:CreateSection({ name = "🏃 Movement", icon = nil })
 
 local grid = HomeTab:CreateGroup()
 
@@ -1047,7 +1047,7 @@ HomeTab:CreateSlider({
     end
 })
 
-HomeTab:CreateSection({ name = "🌻 Teleport", icon = 93364949241311 })
+HomeTab:CreateSection({ name = "🌻 Teleport", icon = nil })
 
 HomeTab:CreateButton({
     name = "🔧 Recall Wrench",
@@ -1069,9 +1069,7 @@ HomeTab:CreateButton({
     end,
 })
 
-HomeTab:CreateSection({ name = "💰 Sell All Plants", icon = 93364949241311 })
-
-HomeTab:CreateSection("💰 Sell All Plants")
+HomeTab:CreateSection({ name = "💰 Sell All Plants", icon = nil })
 
 HomeTab:CreateButton({
     name = "💰 Sell All Inventory",
