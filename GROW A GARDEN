@@ -4,7 +4,6 @@ local window = Rayfield:CreateWindow({
     name = "🌱 DARK HUB | Grow a Garden",
     subtitle = "by MaX",
     sidebarLayout = true,
-    theme = "ember",
 })
 
 --============================================================
