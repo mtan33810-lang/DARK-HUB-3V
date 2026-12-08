@@ -933,9 +933,9 @@ HomeTab:CreateSection({ name = "Movement", icon = 93364949241311 })
 
 local grid = HomeTab:CreateGroup()
 
-local leftHome = gridHome:CreateGroup({ direction = "column" })
+local leftHome = grid:CreateGroup({ direction = "column" })
 
-local rightHome = gridHome:CreateGroup({ direction = "column" })
+local rightHome = grid:CreateGroup({ direction = "column" })
 
 --============================================================
 -- HOME LEFT
@@ -943,7 +943,7 @@ local rightHome = gridHome:CreateGroup({ direction = "column" })
 
 leftHome:CreateSlider({
     name = "Walk Speed",
-    nange = {0, 300},
+    range = {0, 300},
     increment = 1,
     suffix = " Speed",
     value = 16,
