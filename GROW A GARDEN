@@ -1084,6 +1084,62 @@ HomeTab:CreateButton({
     end,
 })
 
+local autoSell = false
+local sellDelay = 2
+
+HomeTab:CreateSlider({
+    name = "⏱️ Auto Sell Delay",
+    range = {0.1, 10},
+    increment = 0.1,
+    suffix = " seconds",
+    value = 2,
+    flag = "AutoSellDelay",
+    callback = function(Value)
+        sellDelay = Value
+    end,
+})
+
+HomeTab:CreateToggle({
+    name = "🔄 Auto Sell Inventory",
+    value = false,
+    flag = "AutoSellFlag",
+
+    callback = function(Value)
+        autoSell = Value
+
+        if Value then
+            task.spawn(function()
+                while autoSell do
+                    pcall(function()
+                        local ReplicatedStorage = game:GetService("ReplicatedStorage")
+                        local gameEvents = ReplicatedStorage:FindFirstChild("GameEvents")
+                        local sellEvent = gameEvents and gameEvents:FindFirstChild("Sell_Inventory")
+
+                        if sellEvent and sellEvent:IsA("RemoteEvent") then
+                            sellEvent:FireServer()
+                        end
+                    end)
+
+                    task.wait(sellDelay)
+                end
+            end)
+        end
+    end,
+})
+
+local SettingsService = ReplicatedStorage:WaitForChild("GameEvents"):WaitForChild("SettingsService")
+
+HomeTab:CreateToggle({
+    name = "Remove Notifications",
+    value = false,
+    flag = "DisableNotificationsToggle",
+    callback = function(Value)
+        pcall(function()
+            SettingsService:FireServer("SetSetting", "ToggleNotifications", not Value)
+        end)
+    end,
+})
+
 --==================================================
 -- THEME SECTION
 --==================================================
