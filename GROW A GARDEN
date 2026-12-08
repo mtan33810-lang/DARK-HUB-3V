@@ -1046,3 +1046,43 @@ HomeTab:CreateSlider({
         FlySpeed = Value
     end
 })
+
+HomeTab:CreateSection({ name = "🌻 Teleport", icon = 93364949241311 })
+
+HomeTab:CreateButton({
+    name = "🔧 Recall Wrench",
+    callback = function()
+        game:GetService("ReplicatedStorage")
+            :WaitForChild("GameEvents")
+            :WaitForChild("RecallWrenchTeleport")
+            :FireServer()
+    end,
+})
+
+HomeTab:CreateButton({
+    name = "🏮 Event Lantern",
+    callback = function()
+        game:GetService("ReplicatedStorage")
+            :WaitForChild("GameEvents")
+            :WaitForChild("EventPointTeleport")
+            :FireServer()
+    end,
+})
+
+HomeTab:CreateSection({ name = "💰 Sell All Plants", icon = 93364949241311 })
+
+HomeTab:CreateSection("💰 Sell All Plants")
+
+HomeTab:CreateButton({
+    name = "💰 Sell All Inventory",
+    callback = function()
+        pcall(function()
+            local gameEvents = game:GetService("ReplicatedStorage"):FindFirstChild("GameEvents")
+            local sellEvent = gameEvents and gameEvents:FindFirstChild("Sell_Inventory")
+            
+            if sellEvent and sellEvent:IsA("RemoteEvent") then
+                sellEvent:FireServer()
+            end
+        end)
+    end,
+})
