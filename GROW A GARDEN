@@ -949,7 +949,7 @@ leftHome:CreateSlider({
     value = 16,
     flag = "WalkSpeed",
 
-    vallback = function(Value)
+    callback = function(Value)
         local Humanoid = getHumanoid()
 
         if Humanoid then
