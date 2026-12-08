@@ -1104,6 +1104,6 @@ HomeTab:CreateDropdown({
     },
     value = "cobalt",
     callback = function(Theme)
-        Window:ChangeTheme(Theme)
+        window:ChangeTheme(Theme)
     end
 })
