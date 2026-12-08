@@ -1,0 +1,1048 @@
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+
+local window = Rayfield:CreateWindow({
+    name = "🌱 DARK HUB | Grow a Garden",
+    subtitle = "by MaX",
+    sidebarLayout = true,
+    theme = "cobalt",
+})
+
+--============================================================
+-- SERVICES & LOCAL PLAYER
+--============================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+
+--============================================================
+-- GAME EVENTS
+--============================================================
+
+local GameEvents = ReplicatedStorage:WaitForChild("GameEvents")
+
+local function getEvent(name)
+    return GameEvents:FindFirstChild(name)
+end
+
+--============================================================
+-- CHARACTER HELPERS
+--============================================================
+
+local function getCharacter()
+    return LocalPlayer.Character
+end
+
+local function getHumanoid()
+    local Character = getCharacter()
+    return Character and Character:FindFirstChildOfClass("Humanoid")
+end
+
+local function getRootPart()
+    local Character = getCharacter()
+    return Character and Character:FindFirstChild("HumanoidRootPart")
+end
+
+--============================================================
+-- NAME CLEANER HELPER
+--============================================================
+
+local function cleanItemName(name)
+    if not name then return "" end
+    local str = tostring(name)
+
+    -- Strip quantities in brackets or parentheses like [x2882], [×2882], (x5), etc.
+    str = string.gsub(str, "%s*%[%s*[x×X]%d+%s*%]", "")
+    str = string.gsub(str, "%s*%(%s*[x×X]%d+%s*%)", "")
+    str = string.gsub(str, "%s*%[%d+%]%", "")
+    
+    -- Strip 'Seed' / 'Seeds' suffix if present
+    str = string.gsub(str, "%s*[S|s][E|e][E|e][D|d][S|s]?%s*", "")
+    
+    -- Trim whitespace
+    str = string.gsub(str, "^%s*(.-)%s*$", "%1")
+    return str
+end
+
+--============================================================
+-- SEED-ONLY SCANNER
+--============================================================
+
+local function getBackpackSeedsList()
+    local Result = {}
+    local Seen = {}
+
+    local Backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    local Character = getCharacter()
+
+    local function isSeed(item)
+        local rawName = item.Name
+        local lower = string.lower(rawName)
+
+        -- Must explicitly contain "seed" in the name or have a seed-related attribute
+        local hasSeedName = string.find(lower, "seed") ~= nil
+        local hasSeedAttr = item:GetAttribute("IsSeed") == true or item:GetAttribute("SeedName") ~= nil
+
+        return hasSeedName or hasSeedAttr
+    end
+
+    local function scanContainer(container)
+        if not container then return end
+        for _, item in ipairs(container:GetChildren()) do
+            if item:IsA("Tool") and isSeed(item) then
+                local baseName = item:GetAttribute("SeedName") or item.Name
+                local cleanedName = cleanItemName(baseName)
+
+                if cleanedName ~= "" and cleanedName ~= "No Seeds Found" and not Seen[cleanedName] then
+                    Seen[cleanedName] = true
+                    table.insert(Result, cleanedName)
+                end
+            end
+        end
+    end
+
+    scanContainer(Backpack)
+    scanContainer(Character)
+
+    table.sort(Result)
+
+    if #Result == 0 then
+        return {"No Seeds Found"}
+    end
+
+    return Result
+end
+
+local function filterList(sourceList, searchText)
+    local filtered = {}
+    local search = string.lower(searchText or "")
+    if search == "" then return sourceList end
+
+    for _, item in ipairs(sourceList) do
+        if string.find(string.lower(item), search, 1, true) then
+            table.insert(filtered, item)
+        end
+    end
+    
+    if #filtered == 0 then return {"No Seeds Found"} end
+    return filtered
+end
+
+--============================================================
+-- PLANT CONTAINER SCANNER
+--============================================================
+
+local function getPlantsPhysicalContainer()
+    local Farm = Workspace:FindFirstChild("Farm")
+    if Farm then
+        local NestedFarm = Farm:FindFirstChild("Farm")
+        if NestedFarm then
+            local Important = NestedFarm:FindFirstChild("Important")
+            if Important then
+                local Plants = Important:FindFirstChild("Plants_Physical") or Important:FindFirstChild("Plants")
+                if Plants then return Plants end
+            end
+        end
+        local DirectPlants = Farm:FindFirstChild("Plants_Physical", true) or Farm:FindFirstChild("Plants", true)
+        if DirectPlants then return DirectPlants end
+    end
+
+    local FarmsFolder = Workspace:FindFirstChild("Farms") or Workspace:FindFirstChild("Plots")
+    if FarmsFolder then
+        local MyPlot = FarmsFolder:FindFirstChild(LocalPlayer.Name) or FarmsFolder:FindFirstChild(LocalPlayer.DisplayName)
+        if MyPlot then
+            local Plants = MyPlot:FindFirstChild("Plants_Physical", true) or MyPlot:FindFirstChild("Plants", true)
+            if Plants then return Plants end
+        end
+    end
+
+    return Workspace:FindFirstChild("Plants_Physical", true) or Workspace:FindFirstChild("Plants", true)
+end
+
+local function getPlantName(Plant)
+    if not Plant then return "" end
+
+    local AttributeName = Plant:GetAttribute("PlantName") or Plant:GetAttribute("Species") or Plant:GetAttribute("Type")
+    local rawName = AttributeName and tostring(AttributeName) or Plant.Name
+
+    if rawName == "Part" or rawName == "Model" or rawName == "Base" or rawName == "Dirt" or rawName == "Plot" then
+        return ""
+    end
+
+    return cleanItemName(rawName)
+end
+
+--============================================================
+-- SELECTION HELPERS
+--============================================================
+
+local function convertSelection(Value)
+    local selectedList = {}
+
+    if type(Value) == "table" then
+        for _, v in ipairs(Value) do
+            local str = cleanItemName(v)
+            if str ~= "No Seeds Found" and str ~= "None" and str ~= "" then
+                table.insert(selectedList, str)
+            end
+        end
+        return selectedList
+    end
+
+    if Value ~= nil then
+        local str = cleanItemName(Value)
+        if str ~= "No Seeds Found" and str ~= "None" and str ~= "" then
+            return {str}
+        end
+    end
+
+    return {}
+end
+
+local function containsIgnoreCase(text, search)
+    if not text or not search then return false end
+    local cleanTarget = cleanItemName(text)
+    local cleanSearch = cleanItemName(search)
+    return string.find(string.lower(cleanTarget), string.lower(cleanSearch), 1, true) ~= nil
+end
+
+local function selectionContains(list, value)
+    if not list or #list == 0 then return false end
+    for _, selected in ipairs(list) do
+        if containsIgnoreCase(value, selected) then
+            return true
+        end
+    end
+    return false
+end
+
+local function getPlantPosition(Plant)
+    if not Plant then return nil end
+    if Plant:IsA("BasePart") then return Plant.Position end
+    if Plant:IsA("Model") then
+        if Plant.PrimaryPart then return Plant.PrimaryPart.Position end
+        local Part = Plant:FindFirstChildWhichIsA("BasePart", true)
+        if Part then return Part.Position end
+    end
+    return nil
+end
+
+--==================================================
+-- VARIABLES
+--==================================================
+
+local Flying = false
+local FlyConnection = nil
+local FlySpeed = 60
+
+-- Saved height while joystick is released
+local HoldY = nil
+
+--==================================================
+-- START FLY
+--==================================================
+
+local function StartFly()
+
+    if Flying then
+        return
+    end
+
+    local Character = LocalPlayer.Character
+    or LocalPlayer.CharacterAdded:Wait()
+
+    local Humanoid = Character:WaitForChild("Humanoid")
+    local Root = Character:WaitForChild("HumanoidRootPart")
+
+    Flying = true
+
+    -- Start by locking current height
+    HoldY = Root.Position.Y
+
+    FlyConnection = RunService.Heartbeat:Connect(function()
+
+        if not Flying then
+            return
+        end
+
+        if not Character.Parent then
+            return
+        end
+
+        if not Root.Parent then
+            return
+        end
+
+        local Camera = workspace.CurrentCamera
+
+        if not Camera then
+            return
+        end
+
+        local MoveDirection = Humanoid.MoveDirection
+        local LookVector = Camera.CFrame.LookVector
+
+        --==================================================
+        -- JOYSTICK MOVING
+        --==================================================
+
+        if MoveDirection.Magnitude > 0.05 then
+
+            -- Joystick horizontal movement
+            local HorizontalMovement = Vector3.new(
+                MoveDirection.X,
+                0,
+                MoveDirection.Z
+            )
+
+            local Direction = HorizontalMovement
+
+            --==================================================
+            -- CAMERA UP / DOWN
+            --==================================================
+
+            local VerticalAmount = LookVector.Y
+
+            if math.abs(VerticalAmount) > 0.08 then
+
+                Direction += Vector3.new(
+                    0,
+                    VerticalAmount,
+                    0
+                )
+
+            end
+
+            --==================================================
+            -- APPLY MOVEMENT
+            --==================================================
+
+            if Direction.Magnitude > 0 then
+
+                Direction = Direction.Unit * FlySpeed
+
+                Root.AssemblyLinearVelocity = Direction
+
+            end
+
+            -- Update hold height while moving
+            HoldY = Root.Position.Y
+
+        else
+
+            --==================================================
+            -- JOYSTICK RELEASED
+            -- LOCK POSITION
+            --==================================================
+
+            if HoldY == nil then
+                HoldY = Root.Position.Y
+            end
+
+            local CurrentPosition = Root.Position
+
+            -- Keep exact X/Z but restore saved Y
+            Root.CFrame = CFrame.new(
+                CurrentPosition.X,
+                HoldY,
+                CurrentPosition.Z
+            ) * Root.CFrame.Rotation
+
+            -- Completely cancel physics velocity
+            Root.AssemblyLinearVelocity = Vector3.zero
+
+            -- Also cancel rotational physics
+            Root.AssemblyAngularVelocity = Vector3.zero
+
+        end
+
+    end)
+end
+
+--==================================================
+-- STOP FLY
+--==================================================
+
+local function StopFly()
+
+    Flying = false
+    HoldY = nil
+
+    if FlyConnection then
+        FlyConnection:Disconnect()
+        FlyConnection = nil
+    end
+
+    local Character = LocalPlayer.Character
+
+    if Character then
+
+        local Root = Character:FindFirstChild("HumanoidRootPart")
+
+        if Root then
+            Root.AssemblyLinearVelocity = Vector3.zero
+            Root.AssemblyAngularVelocity = Vector3.zero
+        end
+
+    end
+end
+
+--============================================================
+-- AUTO WATER SYSTEM
+--============================================================
+
+local autoWaterEnabled = false
+local autoEquipCan = false
+
+local selectedWaterCan = "Water Can"
+local selectedWaterPlants = {}
+
+local waterRadius = 500
+local waterCooldown = 1
+
+local function getWaterRemote()
+    return GameEvents:FindFirstChild("Water_RE") or GameEvents:FindFirstChild("Water")
+end
+
+local function isWaterCanEquipped()
+    local Character = getCharacter()
+    if not Character then return false end
+
+    for _, Tool in ipairs(Character:GetChildren()) do
+        if Tool:IsA("Tool") and (string.lower(Tool.Name) == string.lower(selectedWaterCan) or containsIgnoreCase(Tool.Name, "water")) then
+            return true
+        end
+    end
+    return false
+end
+
+local function equipWaterCan()
+    local Character = getCharacter()
+    local Humanoid = getHumanoid()
+    if not Character or not Humanoid then return false end
+
+    if isWaterCanEquipped() then return true end
+
+    local Backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    if not Backpack then return false end
+
+    for _, Tool in ipairs(Backpack:GetChildren()) do
+        if Tool:IsA("Tool") and (string.lower(Tool.Name) == string.lower(selectedWaterCan) or containsIgnoreCase(Tool.Name, "water")) then
+            Humanoid:EquipTool(Tool)
+            return true
+        end
+    end
+    return false
+end
+
+local function waterPlant(Plant)
+    local Remote = getWaterRemote()
+    if not Remote then return end
+    local Position = getPlantPosition(Plant)
+    if Position then
+        Remote:FireServer(Position)
+    end
+end
+
+local function getNearbyWaterPlants()
+    local PlantsContainer = getPlantsPhysicalContainer()
+    local RootPart = getRootPart()
+    if not RootPart then return {} end
+
+    local Result = {}
+    local rawList = PlantsContainer and PlantsContainer:GetChildren() or Workspace:GetChildren()
+
+    for _, Plant in ipairs(rawList) do
+        local Position = getPlantPosition(Plant)
+        if Position then
+            local Distance = (RootPart.Position - Position).Magnitude
+            if Distance <= waterRadius then
+                local Name = getPlantName(Plant)
+                local Allowed = #selectedWaterPlants == 0 or selectionContains(selectedWaterPlants, Name)
+                if Allowed then
+                    table.insert(Result, { Object = Plant, Distance = Distance })
+                end
+            end
+        end
+    end
+
+    table.sort(Result, function(A, B) return A.Distance < B.Distance end)
+    return Result
+end
+
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        if autoWaterEnabled then
+            if autoEquipCan then equipWaterCan() end
+            if isWaterCanEquipped() then
+                for _, Data in ipairs(getNearbyWaterPlants()) do
+                    if not autoWaterEnabled or not isWaterCanEquipped() then break end
+                    waterPlant(Data.Object)
+                    task.wait(waterCooldown)
+                end
+            end
+        end
+    end
+end)
+
+--============================================================
+-- AUTO COLLECT
+--============================================================
+
+local autoCollectEnabled = false
+local autoCollectAll = false
+local autoCollectSelectedPlants = false
+local selectedCollectPlants = {}
+
+local collectionRadius = 500
+local collectCooldown = 0.1
+
+local function matchesPlant(Plant)
+    if autoCollectAll then return true end
+    if not autoCollectSelectedPlants then return false end
+    local Name = getPlantName(Plant)
+    return selectionContains(selectedCollectPlants, Name)
+end
+
+local function getCollectRemote()
+    local Crops = GameEvents:FindFirstChild("Crops")
+    if Crops then return Crops:FindFirstChild("Collect") end
+    return GameEvents:FindFirstChild("Collect")
+end
+
+local function collectPlant(Plant)
+    if not Plant then return end
+    local CollectRemote = getCollectRemote()
+
+    if CollectRemote then
+        CollectRemote:FireServer({ Plant })
+        return
+    end
+
+    local Prompt = Plant:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if Prompt and fireproximityprompt then
+        fireproximityprompt(Prompt)
+    end
+end
+
+local function getNearbyCollectPlants()
+    local PlantsContainer = getPlantsPhysicalContainer()
+    local RootPart = getRootPart()
+    if not RootPart then return {} end
+
+    local Result = {}
+    local Seen = {}
+    local searchList = PlantsContainer and PlantsContainer:GetDescendants() or Workspace:GetDescendants()
+
+    for _, Object in ipairs(searchList) do
+        local Plant = Object:IsA("Model") and Object or Object:FindFirstAncestorOfClass("Model")
+        if Plant and not Seen[Plant] then
+            Seen[Plant] = true
+            if matchesPlant(Plant) then
+                local Position = getPlantPosition(Plant)
+                if Position then
+                    local Distance = (RootPart.Position - Position).Magnitude
+                    if Distance <= collectionRadius then
+                        table.insert(Result, { Object = Plant, Distance = Distance })
+                    end
+                end
+            end
+        end
+    end
+
+    table.sort(Result, function(A, B) return A.Distance < B.Distance end)
+    return Result
+end
+
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        if autoCollectEnabled then
+            for _, Data in ipairs(getNearbyCollectPlants()) do
+                if not autoCollectEnabled then break end
+                collectPlant(Data.Object)
+                task.wait(collectCooldown)
+            end
+        end
+    end
+end)
+
+--============================================================
+-- AUTO TROWEL WITH AUTOMATIC SELECTION TARGETING
+--============================================================
+
+local TrowelRemote = ReplicatedStorage:WaitForChild("GameEvents"):WaitForChild("TrowelRemote", 5)
+
+local AutoTrowelEnabled = false
+local PlacementCFrame = nil
+
+local TargetPlantName = ""
+
+local function showPlacementMarker(cframe)
+    local Part = Instance.new("Part")
+    Part.Size = Vector3.new(2, 0.2, 2)
+    Part.CFrame = cframe
+    Part.Anchored = true
+    Part.CanCollide = false
+    Part.Material = Enum.Material.Neon
+    Part.Color = Color3.fromRGB(0, 255, 150)
+    Part.Transparency = 0.3
+    Part.Parent = Workspace
+
+    task.delay(3, function()
+        if Part then Part:Destroy() end
+    end)
+end
+
+local function GetTrowel()
+    for _, item in ipairs(LocalPlayer.Backpack:GetChildren()) do
+        if item.Name:match("^Trowel") then return item end
+    end
+    if LocalPlayer.Character then
+        for _, item in ipairs(LocalPlayer.Character:GetChildren()) do
+            if item.Name:match("^Trowel") then return item end
+        end
+    end
+    return nil
+end
+
+local function IsTargetPlant(plantInstance)
+    if TargetPlantName == "" or TargetPlantName == "No Seeds Found" or TargetPlantName == "None" then
+        return false
+    end
+
+    local plantName = getPlantName(plantInstance)
+    return containsIgnoreCase(plantName, TargetPlantName)
+end
+
+--============================================================
+-- AUTO PLACE SPRINKLER 
+--============================================================
+
+-- Sprinkler Remote Event
+local SprinklerEvent = ReplicatedStorage:WaitForChild("GameEvents"):WaitForChild("SprinklerService")
+
+-- State Variables
+local AutoSprinklerEnabled = false
+local PlacementInterval = 2
+local OffsetDistance = 3
+local SelectedSprinkler = "Basic Sprinkler"
+local TargetMode = "Player Position" -- "Player Position" or "Custom Coordinates"
+local CustomCoords = { X = 0, Y = 0, Z = 0 }
+local LoopThread = nil
+
+-- Sprinkler Options
+local SprinklerOptions = {
+    "Basic Sprinkler", "Advanced Sprinkler", "Godly Sprinkler", "Master Sprinkler",
+    "Grandmaster Sprinkler", "Berry Blusher Sprinkler", "Flower Froster Sprinkler",
+    "Spice Spritzer Sprinkler", "Stalk Sprout Sprinkler", "Sweet Soaker Sprinkler",
+    "Tropical Mist Sprinkler", "Honey Sprinkler", "Chocolate Sprinkler",
+    "Maple Sprinkler", "Lush Sprinkler", "Geode Sprinkler", "Christmas Sprinkler", "Charcoal Sprinkler"
+}
+
+-- Fire Remote to Place Sprinkler
+local function PlaceSprinklerAtCFrame(targetCFrame)
+    local success, err = pcall(function()
+        SprinklerEvent:FireServer("Create", targetCFrame, SelectedSprinkler)
+    end)
+    
+    if success then
+        print(string.format("[PLACEMENT] Placed '%s' successfully.", SelectedSprinkler))
+    else
+        warn("[PLACEMENT] Remote error:", err)
+    end
+end
+
+-- Process Placement Execution
+local function ProcessPlacement()
+    if TargetMode == "Player Position" then
+        local character = LocalPlayer.Character
+        if character and character:FindFirstChild("HumanoidRootPart") then
+            local hrp = character.HumanoidRootPart
+            local targetCFrame = hrp.CFrame * CFrame.new(0, -2.5, -OffsetDistance)
+            PlaceSprinklerAtCFrame(targetCFrame)
+        end
+    elseif TargetMode == "Custom Coordinates" then
+        local targetCFrame = CFrame.new(CustomCoords.X, CustomCoords.Y, CustomCoords.Z)
+        PlaceSprinklerAtCFrame(targetCFrame)
+    end
+end
+
+--============================================================
+-- AUTO PLANT
+--============================================================
+
+local PlantEvent = GameEvents:WaitForChild("Plant_RE")
+
+--// SETTINGS
+local SelectedSeedName = ""
+local SearchFilter = ""
+local RandomRadius = 10
+local RandomCount = 10
+local PlantDelay = 0.5
+
+local InfinitePlant = false
+local PlantLoopRunning = false
+
+-- ============================================================
+-- SEED FUNCTIONS
+-- ============================================================
+
+local function GetCleanSeedName(rawName)
+    if type(rawName) ~= "string" then
+        return ""
+    end
+
+    local name = rawName
+
+    -- Remove [ID]
+    name = name:gsub("%s*%b[]", "")
+
+    -- Remove "Seed" from the end
+    name = name:gsub("%s+[Ss][Ee][Ee][Dd]%s*$", "")
+
+    -- Clean extra spaces
+    name = name:gsub("%s+", " ")
+    name = name:match("^%s*(.-)%s*$") or name
+
+    return name
+end
+
+local function IsSeedTool(tool)
+    if not tool:IsA("Tool") then
+        return false
+    end
+
+    return tool.Name:lower():find("seed", 1, true) ~= nil
+end
+
+local function GetAvailableSeeds()
+    local seeds = {}
+    local found = {}
+
+    local function Scan(container)
+        if not container then
+            return
+        end
+
+        for _, item in ipairs(container:GetChildren()) do
+            if IsSeedTool(item) then
+                local seedName = GetCleanSeedName(item.Name)
+
+                if seedName ~= "" then
+                    if SearchFilter == "" or
+                        seedName:lower():find(SearchFilter:lower(), 1, true) then
+
+                        if not found[seedName] then
+                            found[seedName] = true
+                            table.insert(seeds, seedName)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    Scan(LocalPlayer:FindFirstChild("Backpack"))
+    Scan(LocalPlayer.Character)
+
+    table.sort(seeds)
+
+    if #seeds == 0 then
+        return {"No Seeds Found"}
+    end
+
+    return seeds
+end
+
+local function HasSelectedSeed()
+    if SelectedSeedName == "" then
+        return false
+    end
+
+    local backpack = LocalPlayer:FindFirstChild("Backpack")
+    local character = LocalPlayer.Character
+
+    local function Check(container)
+        if not container then
+            return false
+        end
+
+        for _, item in ipairs(container:GetChildren()) do
+            if IsSeedTool(item) then
+                if GetCleanSeedName(item.Name) == SelectedSeedName then
+                    return true
+                end
+            end
+        end
+
+        return false
+    end
+
+    return Check(backpack) or Check(character)
+end
+
+-- ============================================================
+-- RANDOM POSITION
+-- ============================================================
+
+local function GetRandomPlantPosition()
+    local angle = math.random() * math.pi * 2
+
+    -- Gives an even spread across the circle
+    local distance = math.sqrt(math.random()) * RandomRadius
+
+    local offsetX = math.cos(angle) * distance
+    local offsetZ = math.sin(angle) * distance
+
+    -- Uses the player's current position as the center
+    local character = LocalPlayer.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+
+    if not root then
+        return nil
+    end
+
+    local center = root.Position
+
+    return center + Vector3.new(
+        offsetX,
+        0,
+        offsetZ
+    )
+end
+
+-- ============================================================
+-- PLANT
+-- ============================================================
+
+local function PlantAt(position)
+    if not position or SelectedSeedName == "" then
+        return false
+    end
+
+    local success = pcall(function()
+        -- EXACT FORMAT CONFIRMED BY USER:
+        -- Plant_RE:FireServer(Vector3 position, "Carrot")
+        PlantEvent:FireServer(
+            position,
+            SelectedSeedName
+        )
+    end)
+
+    return success
+end
+
+-- ============================================================
+-- RANDOM PLANT ONCE
+-- ============================================================
+
+local function RandomPlantOnce()
+    if SelectedSeedName == "" then
+        Rayfield:Notify({
+            Title = "Auto Planter",
+            Content = "Select a seed first.",
+            Duration = 3
+        })
+        return
+    end
+
+    if not HasSelectedSeed() then
+        Rayfield:Notify({
+            Title = "Auto Planter",
+            Content = "Selected seed is not in your inventory.",
+            Duration = 3
+        })
+        return
+    end
+
+    for i = 1, RandomCount do
+        local position = GetRandomPlantPosition()
+
+        if position then
+            PlantAt(position)
+        end
+
+        task.wait(PlantDelay)
+    end
+
+    Rayfield:Notify({
+        Title = "Auto Planter",
+        Content = "Finished planting " .. RandomCount .. " random plants.",
+        Duration = 3
+    })
+end
+
+-- ============================================================
+-- INFINITE RANDOM PLANT
+-- ============================================================
+
+local function StartInfinitePlant()
+    if PlantLoopRunning then
+        return
+    end
+
+    PlantLoopRunning = true
+
+    task.spawn(function()
+        while InfinitePlant do
+
+            if SelectedSeedName == "" then
+                task.wait(0.5)
+                continue
+            end
+
+            if not HasSelectedSeed() then
+                task.wait(1)
+                continue
+            end
+
+            for i = 1, RandomCount do
+                if not InfinitePlant then
+                    break
+                end
+
+                local position = GetRandomPlantPosition()
+
+                if position then
+                    PlantAt(position)
+                end
+
+                task.wait(PlantDelay)
+            end
+
+            task.wait(0.1)
+        end
+
+        PlantLoopRunning = false
+    end)
+end
+
+--============================================================
+-- HOME TAB
+--============================================================
+
+local HomeTab = window:CreateTab({ name = "Home", icon = 93364949241311 })
+
+HomeTab:CreateSection({ name = "Movement", icon = 93364949241311 })
+
+local grid = HomeTab:CreateGroup()
+
+local leftHome = gridHome:CreateGroup({ direction = "column" })
+
+local rightHome = gridHome:CreateGroup({ direction = "column" })
+
+--============================================================
+-- HOME LEFT
+--============================================================
+
+leftHome:CreateSlider({
+    name = "Walk Speed",
+    nange = {0, 300},
+    increment = 1,
+    suffix = " Speed",
+    value = 16,
+    flag = "WalkSpeed",
+
+    vallback = function(Value)
+        local Humanoid = getHumanoid()
+
+        if Humanoid then
+            Humanoid.WalkSpeed = Value
+        end
+    end
+})
+
+leftHome:CreateToggle({
+    name = "✈️ Fly Mode",
+    value = false,
+    flag = "FlyMode",
+
+    callback = function(Value)
+
+        if Value then
+            StartFly()
+        else
+            StopFly()
+        end
+
+    end
+})
+
+
+--============================================================
+-- HOME RIGHT
+--============================================================
+
+rightHome:CreateSlider({
+    name = "Jump Height",
+    range = {0, 300},
+    increment = 1,
+    suffix = " Height",
+    value = 7,
+    flag = "JumpHeight",
+
+    callback = function(Value)
+        local Humanoid = getHumanoid()
+
+        if Humanoid then
+            Humanoid.UseJumpPower = false
+            Humanoid.JumpHeight = Value
+        end
+    end
+})
+
+local infiniteJump = false
+
+rightHome:CreateToggle({
+    name = "Infinite Jump",
+    value = false,
+    flag = "InfiniteJump",
+
+    callback = function(Value)
+        infiniteJump = Value
+    end
+})
+
+UserInputService.JumpRequest:Connect(function()
+    if not infiniteJump then
+        return
+    end
+
+    local Humanoid = getHumanoid()
+
+    if Humanoid then
+        Humanoid:ChangeState(
+            Enum.HumanoidStateType.Jumping
+        )
+    end
+end)
+
+--==================================================
+-- FLY SPEED
+--==================================================
+
+HomeTab:CreateSlider({
+    name = "🚀 Fly Speed",
+
+    range = {
+        10,
+        300
+    },
+
+    increment = 5,
+    value = 60,
+
+    suffix = " Speed",
+
+    flag = "FlySpeed",
+
+    callback = function(Value)
+        FlySpeed = Value
+    end
+})
